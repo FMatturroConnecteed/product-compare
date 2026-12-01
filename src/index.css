@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Satoshi", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #0a0a0a;
+  --color-muted: #6b6b76;
+  --color-line: #e8e6ee;
+  --color-violet: #7c3aed;
+  --color-violet-dark: #5b21b6;
+  --color-violet-soft: #f3eefe;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  @apply bg-white font-sans text-ink;
+}
+
+::selection {
+  @apply bg-violet text-white;
+}
+
+html {
+  /* Keep font sizes as designed when a phone is rotated. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* No grey flash on tap, and no double-tap zoom delay on buttons and links. */
+a,
+button,
+select,
+label {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}

@@ -1,0 +1,280 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { formatPrice } from './api.ts'
+import { parseRoute } from './route.ts'
+
+export type Lang = 'it' | 'en'
+
+const it = {
+  docTitle: 'Xaphanllu Compare — confronta i prezzi',
+  heroKicker: 'Confronto prezzi',
+  heroLine1: 'Un prodotto.',
+  heroLine2: 'Tutti i market.',
+  heroLine3: 'Il prezzo giusto.',
+  searchPlaceholder: 'Cerca un prodotto, es. iphone, laptop, cuffie…',
+  searchPlaceholderShort: 'Cerca un prodotto…',
+  searchLabel: 'Cerca un prodotto',
+  offersCount: (n: number) => (n === 1 ? '1 offerta' : `${n} offerte`),
+  search: 'Cerca',
+  searching: 'Cerco…',
+  noExactMatch: (q: string) => `Nessuna offerta corrisponde esattamente a “${q}”.`,
+  similarShownHint: 'Ti mostriamo i prodotti simili trovati dai market: controlla che siano quello che cerchi prima di confrontarli.',
+  showSimilar: (n: number) => `Mostra anche ${n} prodotti simili`,
+  includeDemo: 'Includi market demo',
+  allOffers: 'Tutte le offerte',
+  sortLabel: 'Ordina',
+  sortPriceAsc: 'Prezzo: dal più basso',
+  sortPriceDesc: 'Prezzo: dal più alto',
+  sortRelevance: 'Rilevanza',
+  showingRange: (from: number, to: number, total: number) => `${from}–${to} di ${total}`,
+  pagination: 'Pagine dei risultati',
+  prevPage: 'Precedente',
+  nextPage: 'Successiva',
+  pageN: (n: number) => `Pagina ${n}`,
+  privacyLink: 'Privacy policy',
+  backHome: '← Torna alla home',
+  footer: 'I prezzi arrivano dai marketplace e possono variare. Verifica sempre sul sito del venditore.',
+  needsKey: (hint: string) => `Serve ${hint} in .env`,
+  openProduct: 'Apri il prodotto',
+  bestPrice: 'Miglior prezzo',
+  on: 'su',
+  compared: (total: number, markets: number) => `confrontate ${total} offerte da ${markets} market`,
+  goToOffer: "Vai all'offerta →",
+  comparisonByMarket: 'Confronto per market',
+  thMarket: 'Market',
+  thOffers: 'Offerte',
+  thMin: 'Prezzo minimo',
+  thAvg: 'Prezzo medio',
+  cheapest: 'Più economico',
+  bestOfferLink: 'Offerta migliore →',
+  clickMarketHint: 'Clicca su un market per vedere solo le sue offerte.',
+  all: 'Tutti',
+  demoModeTitle: 'Modalità demo:',
+  demoModeText:
+    'stai vedendo solo market di prova (DummyJSON, Fake Store). Aggiungi una chiave gratuita SerpApi o eBay in .env, o installa Brave, per confrontare prezzi reali.',
+  marketFailed: (name: string, err: string) => `${name} non ha risposto: ${err}`,
+  noResults: (q: string) => `Nessun risultato per “${q}”`,
+  noResultsHint: 'Prova con un termine più generico.',
+  used: 'Usato',
+  blocked: 'bloccato dal sito (anti-bot)',
+  detailsUnavailable: 'Dettagli non disponibili per questo market',
+  // Product page
+  backTo: (q: string) => `← Torna ai risultati per “${q}”`,
+  noImage: 'Nessuna immagine',
+  imageN: (i: number) => `Immagine ${i}`,
+  reviews: (n: number) => `${n} recensioni`,
+  goTo: (market: string) => `Vai su ${market} →`,
+  sameModelTitle: 'Stesso modello su altri market',
+  sameModelHint: 'Stesso modello e capacità, anche in colori diversi. Abbinati automaticamente dal titolo.',
+  sameModelNone: 'Non abbiamo trovato lo stesso modello sugli altri market per questa ricerca.',
+  otherVersions: 'Altre versioni',
+  lowestForModel: (n: number) => `Prezzo più basso per questo modello tra ${n} market`,
+  cheaperPrefix: 'Lo trovi a',
+  cheaperSave: (amount: string) => `(risparmi ${amount})`,
+  samePrice: 'stesso prezzo',
+  productDetails: 'Dettagli prodotto',
+  readingDetails: (market: string) => `Leggo i dettagli dalla pagina di ${market}…`,
+  description: 'Descrizione',
+  specs: 'Caratteristiche',
+  showLess: 'Mostra meno',
+  showAllSpecs: (n: number) => `Mostra tutte le ${n} caratteristiche`,
+  noMoreDetails: (market: string) => `${market} non espone altri dettagli per questo prodotto.`,
+  language: 'Lingua',
+}
+
+type Dict = typeof it
+
+const en: Dict = {
+  docTitle: 'Xaphanllu Compare — compare prices',
+  heroKicker: 'Price comparison',
+  heroLine1: 'One product.',
+  heroLine2: 'Every marketplace.',
+  heroLine3: 'The right price.',
+  searchPlaceholder: 'Search a product, e.g. iphone, laptop, headphones…',
+  searchPlaceholderShort: 'Search a product…',
+  searchLabel: 'Search a product',
+  offersCount: (n) => (n === 1 ? '1 offer' : `${n} offers`),
+  search: 'Search',
+  searching: 'Searching…',
+  noExactMatch: (q) => `No offer exactly matches “${q}”.`,
+  similarShownHint: 'Here are similar products the marketplaces found: check they are what you want before comparing.',
+  showSimilar: (n) => `Also show ${n} similar products`,
+  includeDemo: 'Include demo marketplaces',
+  allOffers: 'All offers',
+  sortLabel: 'Sort',
+  sortPriceAsc: 'Price: low to high',
+  sortPriceDesc: 'Price: high to low',
+  sortRelevance: 'Relevance',
+  showingRange: (from, to, total) => `${from}–${to} of ${total}`,
+  pagination: 'Result pages',
+  prevPage: 'Previous',
+  nextPage: 'Next',
+  pageN: (n) => `Page ${n}`,
+  privacyLink: 'Privacy policy',
+  backHome: '← Back to home',
+  footer: 'Prices come from the marketplaces and may change. Always check on the seller’s site.',
+  needsKey: (hint) => `Needs ${hint} in .env`,
+  openProduct: 'Open product',
+  bestPrice: 'Best price',
+  on: 'on',
+  compared: (total, markets) => `${total} offers compared across ${markets} marketplaces`,
+  goToOffer: 'Go to offer →',
+  comparisonByMarket: 'Comparison by marketplace',
+  thMarket: 'Marketplace',
+  thOffers: 'Offers',
+  thMin: 'Lowest price',
+  thAvg: 'Average price',
+  cheapest: 'Cheapest',
+  bestOfferLink: 'Best offer →',
+  clickMarketHint: 'Click a marketplace to see only its offers.',
+  all: 'All',
+  demoModeTitle: 'Demo mode:',
+  demoModeText:
+    'you are only seeing test marketplaces (DummyJSON, Fake Store). Add a free SerpApi or eBay key in .env, or install Brave, to compare real prices.',
+  marketFailed: (name, err) => `${name} didn’t respond: ${err}`,
+  noResults: (q) => `No results for “${q}”`,
+  noResultsHint: 'Try a broader term.',
+  used: 'Used',
+  blocked: 'blocked by the site (anti-bot)',
+  detailsUnavailable: 'Details aren’t available for this marketplace',
+  backTo: (q) => `← Back to results for “${q}”`,
+  noImage: 'No image',
+  imageN: (i) => `Image ${i}`,
+  reviews: (n) => `${n} reviews`,
+  goTo: (market) => `Go to ${market} →`,
+  sameModelTitle: 'Same model on other marketplaces',
+  sameModelHint: 'Same model and capacity, including other colours. Matched automatically from the title.',
+  sameModelNone: 'We didn’t find the same model on other marketplaces for this search.',
+  otherVersions: 'Other versions',
+  lowestForModel: (n) => `Lowest price for this model across ${n} marketplaces`,
+  cheaperPrefix: 'You can get it for',
+  cheaperSave: (amount) => `(save ${amount})`,
+  samePrice: 'same price',
+  productDetails: 'Product details',
+  readingDetails: (market) => `Reading details from ${market}…`,
+  description: 'Description',
+  specs: 'Specifications',
+  showLess: 'Show less',
+  showAllSpecs: (n) => `Show all ${n} specifications`,
+  noMoreDetails: (market) => `${market} doesn’t provide more details for this product.`,
+  language: 'Language',
+}
+
+const DICTS: Record<Lang, Dict> = { it, en }
+const LOCALES: Record<Lang, string> = { it: 'it-IT', en: 'en-GB' }
+const STORAGE_KEY = 'lang'
+
+function initialLang(): Lang {
+  // The language in the URL (/it/..., /en/...) wins, so shared links open as sent.
+  const fromUrl = parseRoute().lang
+  if (fromUrl) return fromUrl
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved === 'it' || saved === 'en') return saved
+  } catch {
+    /* storage unavailable: fall back to the browser language */
+  }
+  return navigator.language?.toLowerCase().startsWith('it') ? 'it' : 'en'
+}
+
+type I18n = {
+  lang: Lang
+  setLang: (l: Lang) => void
+  t: Dict
+  price: (value: number, currency: string) => string
+  /** Translates the few messages that come from the server or marketplaces. */
+  msg: (text: string) => string
+}
+
+const I18nContext = createContext<I18n | null>(null)
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(initialLang)
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.title = DICTS[lang].docTitle
+  }, [lang])
+
+  const value = useMemo<I18n>(() => {
+    const t = DICTS[lang]
+    return {
+      lang,
+      t,
+      setLang: (l) => {
+        setLangState(l)
+        try {
+          localStorage.setItem(STORAGE_KEY, l)
+        } catch {
+          /* not persisted, still switches for this visit */
+        }
+      },
+      price: (v, c) => formatPrice(v, c, LOCALES[lang]),
+      msg: (text) => {
+        if (/^bloccato dal sito/i.test(text)) return t.blocked
+        if (/^Dettagli non disponibili|^Market non supportato/i.test(text)) return t.detailsUnavailable
+        if (text === 'Usato') return t.used
+        return text
+      },
+    }
+  }, [lang])
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
+}
+
+export function useI18n() {
+  const ctx = useContext(I18nContext)
+  if (!ctx) throw new Error('useI18n must be used inside I18nProvider')
+  return ctx
+}
+
+export function LanguageSwitcher() {
+  const { lang, setLang, t } = useI18n()
+  const options: { code: Lang; label: string; flag: ReactNode }[] = [
+    { code: 'it', label: 'IT', flag: <FlagIT /> },
+    { code: 'en', label: 'EN', flag: <FlagUK /> },
+  ]
+  return (
+    <div role="group" aria-label={t.language} className="flex items-center gap-1 rounded-full border border-line p-1">
+      {options.map((o) => (
+        <button
+          key={o.code}
+          onClick={() => setLang(o.code)}
+          aria-pressed={lang === o.code}
+          title={o.code === 'it' ? 'Italiano' : 'English'}
+          aria-label={o.code === 'it' ? 'Italiano' : 'English'}
+          className={`flex min-h-8 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold transition ${
+            lang === o.code ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+          }`}
+        >
+          <span className="block h-3.5 w-5 overflow-hidden rounded-[3px] ring-1 ring-black/10">{o.flag}</span>
+          <span className="hidden min-[400px]:inline">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function FlagIT() {
+  return (
+    <svg viewBox="0 0 3 2" className="h-full w-full" aria-hidden="true">
+      <rect width="1" height="2" fill="#009246" />
+      <rect x="1" width="1" height="2" fill="#fff" />
+      <rect x="2" width="1" height="2" fill="#ce2b37" />
+    </svg>
+  )
+}
+
+function FlagUK() {
+  return (
+    <svg viewBox="0 0 60 30" preserveAspectRatio="none" className="h-full w-full" aria-hidden="true">
+      <clipPath id="uk-flag-t">
+        <path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z" />
+      </clipPath>
+      <rect width="60" height="30" fill="#012169" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" strokeWidth="6" />
+      <path d="M0,0 L60,30 M60,0 L0,30" clipPath="url(#uk-flag-t)" stroke="#C8102E" strokeWidth="4" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#fff" strokeWidth="10" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" strokeWidth="6" />
+    </svg>
+  )
+}
