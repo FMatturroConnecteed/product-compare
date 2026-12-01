@@ -222,6 +222,10 @@ export type ProductDetails = {
   description?: string
   brand?: string
   gtin?: string
+  /** Manufacturer part number, when the page states it in JSON-LD. */
+  mpn?: string
+  /** Category path from the page's breadcrumb, e.g. ["Gaming", "PS5", "Controller"]. */
+  breadcrumb: string[]
   images: string[]
   rating?: number
   reviews?: number
@@ -307,6 +311,22 @@ function readProduct(): Omit<ProductDetails, 'url'> {
     .filter(Boolean)
     .slice(0, 6)
 
+  // Breadcrumb: schema.org BreadcrumbList first, then common breadcrumb markup.
+  let breadcrumb: string[] = []
+  const crumbs = nodes.find((n) => n['@type'] === 'BreadcrumbList')?.itemListElement
+  if (Array.isArray(crumbs)) {
+    breadcrumb = crumbs
+      .map((c: Node) => clean(str(c.name) ?? str((c.item as Node | undefined)?.name)))
+      .filter(Boolean)
+  }
+  if (!breadcrumb.length) {
+    const links = document.querySelectorAll(
+      '#wayfinding-breadcrumbs_feature_div a, nav[aria-label*="readcrumb" i] a, [class*="breadcrumb" i] a',
+    )
+    breadcrumb = [...links].map((a) => clean(a.textContent)).filter(Boolean)
+  }
+  breadcrumb = [...new Set(breadcrumb)].filter((c) => !/^(home|homepage|mediaworld|unieuro|amazon(\.it)?)$/i.test(c)).slice(0, 6)
+
   const amazonRating = document.querySelector('#acrPopover')?.getAttribute('title')
   const amazonReviews = document.querySelector('#acrCustomerReviewText')?.textContent
 
@@ -323,7 +343,9 @@ function readProduct(): Omit<ProductDetails, 'url'> {
       ) || undefined,
     description: (str(product.description) ?? meta('og:description') ?? meta('description'))?.trim(),
     brand: typeof brandV === 'string' ? brandV : str(brandV?.name),
-    gtin: str(product.gtin13 ?? product.gtin ?? product.gtin14 ?? product.gtin8),
+    gtin: str(product.gtin13 ?? product.gtin ?? product.gtin14 ?? product.gtin8 ?? product.gtin12),
+    mpn: str(product.mpn),
+    breadcrumb,
     images: [...new Set(images)].slice(0, 6),
     rating: num(str(rating?.ratingValue) ?? amazonRating?.split(' ')[0]),
     reviews: num(str(rating?.reviewCount ?? rating?.ratingCount) ?? amazonReviews ?? undefined),
@@ -351,7 +373,13 @@ export async function scrapeProduct(url: string, env: Env): Promise<ProductDetai
     // Spec sections are often lazy-rendered further down the page.
     await page.evaluate(() => window.scrollBy(0, 3000))
     await new Promise((r) => setTimeout(r, 1500))
-    const details: ProductDetails = { url, ...(await page.evaluate(readProduct)) }
+    let details: ProductDetails = { url, ...(await page.evaluate(readProduct)) }
+    // Spec tables sometimes render late: scroll further and read once more.
+    if (details.specs.length < 3) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      await new Promise((r) => setTimeout(r, 2500))
+      details = { url, ...(await page.evaluate(readProduct)) }
+    }
     productCache.set(url, { at: Date.now(), details })
     return details
   } finally {

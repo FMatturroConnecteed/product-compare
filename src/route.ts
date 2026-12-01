@@ -3,11 +3,12 @@
 //   /it/cerca/iphone-17-pro               search   (/en/search/... in English)
 //   /it/cerca/iphone-17-pro?page=2        search, results page 2
 //   /it/privacy                           privacy policy
+//   /it/excel                             ePRICE Excel list
 //   /it/cerca/iphone-17-pro/p/<id>/<slug> product page (slug = product name, for humans)
 // Old links with ?q=&item= are still understood.
 import type { Lang } from './i18n.tsx'
 
-export type Route = { lang: Lang | null; q: string; item: string | null; page: number; privacy: boolean }
+export type Route = { lang: Lang | null; q: string; item: string | null; page: number; privacy: boolean; excel: boolean }
 
 const SEARCH_WORD: Record<Lang, string> = { it: 'cerca', en: 'search' }
 
@@ -48,11 +49,20 @@ export function parseRoute(loc: Location = location): Route {
     if (rest[2] === 'p' && rest[3]) item = decode(rest[3])
   }
   const page = Math.max(1, Math.floor(Number(params.get('page')) || 1))
-  return { lang, q, item, page, privacy: rest[0] === 'privacy' }
+  return { lang, q, item, page, privacy: rest[0] === 'privacy', excel: rest[0] === 'excel' }
 }
 
-export function buildPath(r: { lang: Lang; q?: string; item?: string | null; title?: string; page?: number; privacy?: boolean }) {
+export function buildPath(r: {
+  lang: Lang
+  q?: string
+  item?: string | null
+  title?: string
+  page?: number
+  privacy?: boolean
+  excel?: boolean
+}) {
   if (r.privacy) return `/${r.lang}/privacy`
+  if (r.excel) return `/${r.lang}/excel`
   let path = `/${r.lang}`
   if (r.q?.trim()) {
     path += `/${SEARCH_WORD[r.lang]}/${encodeQuery(r.q)}`

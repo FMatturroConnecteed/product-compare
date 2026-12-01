@@ -23,6 +23,14 @@ npm run build && npm start   # produzione, http://localhost:3000
 Copia `.env.example` in `.env` e compila le chiavi che vuoi usare (`.env` è escluso da git). Tieni tutte le chiavi in un solo file: se esiste anche `.env.local`, i suoi valori, anche vuoti, sostituiscono quelli di `.env`. Senza chiavi il sito usa Brave e i market demo.
 Le chiamate ai marketplace passano dal server (`server/`), quindi le chiavi non arrivano mai al browser.
 
+## Excel ePRICE
+
+Dalla pagina di un prodotto, nel riquadro **Aggiungi all’Excel ePRICE**, scegli da quale market prendere i dati: il server apre quella pagina e compila una riga del tracciato `Template_Products` di ePRICE (EAN, codice produttore, marca, nome, SKU, fino a 4 immagini, descrizione, categoria, IVA 22, peso, bullet point in HTML). Tutti i prodotti stanno in un unico file sul server, `data/Template_Products.xlsx` (percorso cambiabile con `EPRICE_FILE`): la pagina **Excel ePRICE** (`/it/excel`) mostra il contenuto del file come tabella, con filtro, campi obbligatori mancanti evidenziati e modifica riga per riga. Ogni aggiunta o modifica viene scritta subito nel file; **Scarica Excel** scarica quel file e **Importa Excel** aggiunge le righe di un Template_Products già compilato (le righe già presenti vengono saltate). Se modifichi il file a mano in Excel, il sito lo rilegge; se è aperto in Excel il salvataggio dal sito non riesce finché non lo chiudi.
+
+- **Categoria** (`recommended_browse_nodes`): codice ID_CAT3 dal file *Commercial Category_ENG* (in `server/data/eprice-categories.json`). Con `ANTHROPIC_API_KEY` nel `.env` la sceglie Claude (`claude-opus-5-5`) leggendo nome e categoria del market; senza chiave viene suggerita per parole chiave. In entrambi i casi si cambia con la ricerca nel campo Categoria.
+- **Produttore (GPSR)**: le pagine dei market non lo riportano, va inserito a mano. Viene ricordato per marca, quindi si scrive una volta sola per produttore.
+- Accanto al file, `Template_Products.meta.json` ricorda da quale market e pagina viene ogni riga. La cartella `data/` è esclusa da git. Il modello vuoto è `server/data/eprice-template.xlsx` (le prime 3 righe del tracciato ePRICE, i dati partono dalla riga 4).
+
 ## Struttura
 
 - `server/providers.ts` — un provider per marketplace, tutti normalizzati in `Offer`. Per aggiungerne uno, aggiungilo all'array `providers`.

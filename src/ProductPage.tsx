@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { findMatches, getProductDetails, type Match, type Offer, type ProductDetails } from './api.ts'
+import { findMatches, getProductDetails, sameColour, type Match, type Offer, type ProductDetails } from './api.ts'
 import { useI18n } from './i18n.tsx'
+import { addToExcel, draftFromOffer, itemKey, missingFields, useExcelItems } from './excel.ts'
 
 type Props = {
   offer: Offer
@@ -8,9 +9,10 @@ type Props = {
   query: string
   onBack: () => void
   onOpen: (offer: Offer) => void
+  onOpenExcel: () => void
 }
 
-export default function ProductPage({ offer, offers, query, onBack, onOpen }: Props) {
+export default function ProductPage({ offer, offers, query, onBack, onOpen, onOpenExcel }: Props) {
   const { t, price, msg } = useI18n()
   const [details, setDetails] = useState<ProductDetails | null>(null)
   const [detailsError, setDetailsError] = useState<string | null>(null)
@@ -127,6 +129,12 @@ export default function ProductPage({ offer, offers, query, onBack, onOpen }: Pr
           {details?.gtin && <p className="mt-6 text-xs text-muted">EAN {details.gtin}</p>}
         </div>
       </section>
+
+      <ExcelSource
+        offer={offer}
+        sources={[offer, ...sameModel.map((m) => m.offer).filter((o) => sameColour(offer.title, o.title))]}
+        onOpenExcel={onOpenExcel}
+      />
 
       <section className="mt-12 sm:mt-16">
         <h2 className="text-2xl font-black tracking-tight">{t.sameModelTitle}</h2>
@@ -309,4 +317,75 @@ function Details({
 
 function Badge({ children }: { children: React.ReactNode }) {
   return <span className="rounded-full border border-line px-3 py-1 font-bold">{children}</span>
+}
+
+// ePRICE Excel: pick the marketplace whose page provides the row's data.
+function ExcelSource({ offer, sources, onOpenExcel }: { offer: Offer; sources: Offer[]; onOpenExcel: () => void }) {
+  const { t, price } = useI18n()
+  const items = useExcelItems()
+  const current = items.find((i) => i.key === itemKey(offer))
+  const [chosen, setChosen] = useState(offer.id)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const source = sources.find((o) => o.id === chosen) ?? offer
+
+  const add = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await addToExcel(offer, await draftFromOffer(source))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const missing = current ? missingFields(current.row).length : 0
+  const sameSource = current && current.url === source.url
+
+  return (
+    <section className="mt-12 rounded-3xl border-2 border-violet/30 bg-violet-soft/40 p-4 sm:mt-16 sm:p-6">
+      <h2 className="text-xl font-black tracking-tight sm:text-2xl">{t.excelSection}</h2>
+      <p className="mt-1 mb-4 text-sm text-muted">{t.excelSourceHint}</p>
+      <div className="space-y-2" role="radiogroup" aria-label={t.excelSection}>
+        {sources.map((o) => (
+          <label
+            key={o.id}
+            className={`flex cursor-pointer items-center gap-3 rounded-2xl border bg-white px-4 py-3 transition ${o.id === chosen ? 'border-violet' : 'border-line hover:border-ink'}`}
+          >
+            <input type="radio" name="excel-source" checked={o.id === chosen} onChange={() => setChosen(o.id)} className="accent-violet" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-bold tracking-wide text-violet uppercase">
+                {o.market}
+                {current && current.url === o.url && <span className="ml-2 text-muted normal-case">· {t.excelInList}</span>}
+              </span>
+              <span className="block truncate text-sm">{o.title}</span>
+            </span>
+            <span className="shrink-0 text-sm font-bold">{price(o.price, o.currency)}</span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          onClick={add}
+          disabled={busy || Boolean(sameSource)}
+          className="rounded-full bg-violet px-5 py-3 font-bold text-white transition hover:bg-violet-dark disabled:opacity-50"
+        >
+          {busy ? t.excelAdding(source.market) : current && !sameSource ? t.excelReplace : current ? t.excelAdded : t.excelAdd}
+        </button>
+        {current && (
+          <>
+            <span className={`text-sm font-medium ${missing ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {missing ? t.excelMissing(missing) : t.excelComplete}
+            </span>
+            <button onClick={onOpenExcel} className="text-sm font-bold text-violet hover:underline">
+              {t.excelOpen(items.length)}
+            </button>
+          </>
+        )}
+      </div>
+      {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+    </section>
+  )
 }

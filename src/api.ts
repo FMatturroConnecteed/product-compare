@@ -117,11 +117,19 @@ const STOPWORDS = new Set(
   ),
 )
 const COLORS = new Set(
-  'nero bianco argento blu rosso verde rosa oro grigio viola giallo arancione azzurro profondo cosmico acqua oltremare naturale titanio desert sabbia black white silver blue red green pink gold gray grey purple orange deep cosmic midnight starlight natural'.split(
+  'nero bianco argento blu rosso verde rosa oro grigio viola giallo arancione azzurro profondo cosmico acqua oltremare naturale titanio desert sabbia black white silver blue red green pink gold gray grey purple orange deep cosmic midnight starlight natural indigo cobalt graphite teal pearl lavanda lavender beige marrone brown bronzo bronze rame copper crema cream celeste turchese turquoise corallo coral menta mint lilla lilac avorio ivory antracite charcoal yellow borgogna burgundy ghiacciaio glacier ultramarine sage salvia'.split(
     ' ',
   ),
 )
 const VARIANTS = new Set('pro max plus mini ultra air lite fe se slim'.split(' '))
+
+// Same colour, or a title that names no colour (can't tell). Colours are
+// different products with their own EAN, so they matter for the Excel sheet.
+export function sameColour(a: string, b: string) {
+  const ca = normalize(a).split(' ').filter((t) => COLORS.has(t))
+  const cb = new Set(normalize(b).split(' ').filter((t) => COLORS.has(t)))
+  return !ca.length || !cb.size || ca.some((c) => cb.has(c))
+}
 
 // Meaningful tokens of a title: lowercase, "256 GB" -> "256gb", without filler words and colours.
 function tokens(title: string) {

@@ -12,6 +12,8 @@ import {
 } from './api.ts'
 import ProductPage from './ProductPage.tsx'
 import PrivacyPage from './PrivacyPage.tsx'
+import ExcelPage from './ExcelPage.tsx'
+import { useExcelItems } from './excel.ts'
 import { LanguageSwitcher, useI18n } from './i18n.tsx'
 import { buildPath, parseRoute } from './route.ts'
 import { useIsMobile } from './useIsMobile.ts'
@@ -40,6 +42,8 @@ export default function App() {
   const [itemId, setItemId] = useState(initialRoute.item)
   const [page, setPage] = useState(initialRoute.page)
   const [privacy, setPrivacy] = useState(initialRoute.privacy)
+  const [excel, setExcel] = useState(initialRoute.excel)
+  const excelItems = useExcelItems()
   const abort = useRef<AbortController | null>(null)
   const offersTop = useRef<HTMLElement | null>(null)
 
@@ -84,8 +88,9 @@ export default function App() {
       const r = parseRoute()
       if (r.lang && r.lang !== lang) setLang(r.lang)
       setPrivacy(r.privacy)
-      // The privacy page sits on top of the current search: keep it as it is.
-      if (r.privacy) return
+      setExcel(r.excel)
+      // The privacy and Excel pages sit on top of the current search: keep it as it is.
+      if (r.privacy || r.excel) return
       if (r.q && r.q.toLowerCase() !== activeQuery.toLowerCase()) {
         setQuery(r.q)
         void run(r.q, r.item, r.page)
@@ -180,6 +185,21 @@ export default function App() {
     }
   }
 
+  const openExcel = () => {
+    history.pushState({ excel: true }, '', buildPath({ lang, excel: true }))
+    setPrivacy(false)
+    setExcel(true)
+    scrollTo({ top: 0 })
+  }
+
+  const closeExcel = () => {
+    if (history.state?.excel) history.back()
+    else {
+      history.replaceState(null, '', buildPath({ lang, q: activeQuery, page }))
+      setExcel(false)
+    }
+  }
+
   const hasResults = data !== null
   const selected = itemId ? data?.offers.find((o) => o.id === itemId) : undefined
 
@@ -187,9 +207,9 @@ export default function App() {
   // /it/cerca/iphone-17-pro/p/<id>/<product-name>. Replaces (no new history entry).
   useEffect(() => {
     const item = itemId && (selected || loading) ? itemId : null
-    const want = buildPath({ lang, q: activeQuery, item, title: selected?.title, page: currentPage, privacy })
+    const want = buildPath({ lang, q: activeQuery, item, title: selected?.title, page: currentPage, privacy, excel })
     if (location.pathname + location.search !== want) history.replaceState(history.state, '', want)
-  }, [lang, activeQuery, itemId, selected, loading, currentPage, privacy])
+  }, [lang, activeQuery, itemId, selected, loading, currentPage, privacy, excel])
   const realEnabled = markets.filter((m) => m.enabled && !m.demo)
   const hasDemo = (data?.demoMarkets.length ?? 0) > 0
 
@@ -201,6 +221,20 @@ export default function App() {
             Xaphanllu Compare<span className="text-violet">.</span>
           </a>
           <div className="flex shrink-0 items-center gap-3">
+            <a
+              href={buildPath({ lang, excel: true })}
+              onClick={(e) => {
+                e.preventDefault()
+                openExcel()
+              }}
+              className="flex min-h-8 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-bold transition hover:border-ink"
+            >
+              <span className="hidden sm:inline">{t.excelNav}</span>
+              <span className="sm:hidden">Excel</span>
+              {excelItems.length > 0 && (
+                <span className="rounded-full bg-violet px-1.5 text-xs leading-5 text-white">{excelItems.length}</span>
+              )}
+            </a>
             <MarketsBadge markets={markets} />
             <LanguageSwitcher />
           </div>
@@ -208,7 +242,9 @@ export default function App() {
       </header>
 
       <main className="flex-1">
-        {privacy ? (
+        {excel ? (
+          <ExcelPage onBack={closeExcel} />
+        ) : privacy ? (
           <PrivacyPage onBack={closePrivacy} />
         ) : (
           <>
@@ -272,7 +308,7 @@ export default function App() {
         {itemId && loading && !data && <LoadingGrid />}
 
         {selected && data && (
-          <ProductPage key={selected.id} offer={selected} offers={allOffers} query={data.query} onBack={closeProduct} onOpen={openProduct} />
+          <ProductPage key={selected.id} offer={selected} offers={allOffers} query={data.query} onBack={closeProduct} onOpen={openProduct} onOpenExcel={openExcel} />
         )}
 
         {hasResults && !selected && (
