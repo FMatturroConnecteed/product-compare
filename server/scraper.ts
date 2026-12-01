@@ -102,11 +102,22 @@ function readCards(cfg: {
   return items
 }
 
-// "€ 1.049,00", "1249,00€", "1249,– €", "580 €" -> 1049, 1249, 1249, 580
+// "€ 1.049,00", "1249,00€", "1249,– €", "580 €" -> 1049, 1249, 1249, 580.
+// Takes the first amount next to a € sign, so a discount badge in front of the
+// price ("-13,67% 59,99 €") is skipped; a bare number is the fallback, never a %.
+const AMOUNT = String.raw`\d+(?:\.\d{3})*(?:,\d{1,2})?`
+const EURO_PATTERNS = [
+  new RegExp(`(${AMOUNT})(?:,[-–]+)?€`),
+  new RegExp(`€(${AMOUNT})`),
+  new RegExp(`(${AMOUNT})(?![\\d,.]*%)`),
+]
 export function parseEuro(text: string) {
-  const m = text.replace(/\s/g, '').match(/\d+(?:\.\d{3})*(?:,\d{1,2})?/)
-  if (!m) return NaN
-  return Number(m[0].replace(/\./g, '').replace(',', '.'))
+  const s = text.replace(/\s/g, '')
+  for (const re of EURO_PATTERNS) {
+    const m = s.match(re)
+    if (m) return Number(m[1].replace(/\./g, '').replace(',', '.'))
+  }
+  return NaN
 }
 
 // Short, stable id for an offer (used in the product page URL).
