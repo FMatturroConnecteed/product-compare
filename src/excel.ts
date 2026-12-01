@@ -200,6 +200,16 @@ export async function removeItem(id: string) {
   setState({ items: state.items.filter((i) => i.id !== id) })
 }
 
+export async function removeItems(ids: string[]) {
+  ids.forEach((id) => {
+    clearTimeout(pending.get(id)?.timer)
+    pending.delete(id)
+  })
+  await api('/api/excel/items/delete', json('POST', { ids }))
+  const drop = new Set(ids)
+  setState({ items: state.items.filter((i) => !drop.has(i.id)) })
+}
+
 export async function clearExcel() {
   await api('/api/excel/items', { method: 'DELETE' })
   setState({ items: [] })

@@ -134,6 +134,20 @@ export function createApiHandler(env: Env) {
       return true
     }
 
+    if (url.pathname === '/api/excel/items/delete' && req.method === 'POST') {
+      try {
+        const ids = ((await readJson(req)) as { ids?: unknown } | null)?.ids
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+          send(res, 400, { error: 'Nessun prodotto selezionato' })
+          return true
+        }
+        send(res, 200, { removed: await store.removeMany(ids as string[]) })
+      } catch (err) {
+        send(res, 500, { error: err instanceof Error ? err.message : String(err) })
+      }
+      return true
+    }
+
     const itemPath = url.pathname.match(/^\/api\/excel\/items(?:\/([\w-]+))?$/)
     if (itemPath) {
       const id = itemPath[1]

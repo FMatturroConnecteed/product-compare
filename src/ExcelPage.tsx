@@ -8,6 +8,7 @@ import {
   missingFields,
   REQUIRED,
   removeItem,
+  removeItems,
   searchCategories,
   updateItem,
   useExcel,
@@ -27,6 +28,7 @@ export default function ExcelPage({ onBack }: { onBack: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   const fileInput = useRef<HTMLInputElement>(null)
 
   const shown = useMemo(() => {
@@ -39,6 +41,39 @@ export default function ExcelPage({ onBack }: { onBack: () => void }) {
       return words.every((w) => text.includes(w))
     })
   }, [items, filter])
+
+  // Only rows that still exist count as selected (e.g. after a delete or reload).
+  const selected = useMemo(() => items.filter((i) => picked.has(i.id)), [items, picked])
+  const allShownPicked = shown.length > 0 && shown.every((i) => picked.has(i.id))
+  const someShownPicked = shown.some((i) => picked.has(i.id))
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  // Select all applies to the rows the filter shows.
+  const toggleAllShown = () =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (allShownPicked) shown.forEach((i) => next.delete(i.id))
+      else shown.forEach((i) => next.add(i.id))
+      return next
+    })
+
+  const deleteSelected = () => {
+    if (!selected.length || !confirm(t.excelDeleteConfirm(selected.length))) return
+    void run(async () => {
+      const ids = selected.map((i) => i.id)
+      await removeItems(ids)
+      setPicked(new Set())
+      if (openId && ids.includes(openId)) setOpenId(null)
+      return t.excelDeleted(ids.length)
+    })
+  }
 
   const run = async (op: () => Promise<string | void>) => {
     setBusy(true)
@@ -127,9 +162,40 @@ export default function ExcelPage({ onBack }: { onBack: () => void }) {
             />
             <span className="text-sm font-medium text-muted">{t.excelCount(shown.length, items.length)}</span>
           </div>
+          {selected.length > 0 && (
+            <div className="sticky top-2 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-lg">
+              <span className="text-sm font-bold">{t.excelSelected(selected.length)}</span>
+              <span className="flex items-center gap-2">
+                <button onClick={() => setPicked(new Set())} className="px-2 py-1.5 text-sm font-bold text-white/70 hover:text-white">
+                  {t.excelDeselect}
+                </button>
+                <button
+                  onClick={deleteSelected}
+                  disabled={busy}
+                  className="rounded-full bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
+                >
+                  {t.excelDeleteSelected}
+                </button>
+              </span>
+            </div>
+          )}
           <div className="overflow-hidden rounded-2xl border border-line">
+            <div className="flex items-center border-b border-line bg-[#f7f7f8]">
+              <label className="flex shrink-0 cursor-pointer items-center self-stretch py-2.5 pl-4">
+                <input
+                  type="checkbox"
+                  checked={allShownPicked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someShownPicked && !allShownPicked
+                  }}
+                  onChange={toggleAllShown}
+                  aria-label={t.excelSelectAll}
+                  className="h-4 w-4 accent-violet"
+                />
+                <span className="ml-3 text-xs font-bold tracking-wide text-muted uppercase md:hidden">{t.excelSelectAll}</span>
+              </label>
             <div
-              className={`hidden gap-3 border-b border-line bg-[#f7f7f8] px-4 py-2.5 text-xs font-bold tracking-wide text-muted uppercase md:grid ${COLS}`}
+              className={`hidden min-w-0 flex-1 gap-3 px-4 py-2.5 text-xs font-bold tracking-wide text-muted uppercase md:grid ${COLS}`}
             >
               <span />
               <span>{t.excelColProduct}</span>
@@ -139,10 +205,13 @@ export default function ExcelPage({ onBack }: { onBack: () => void }) {
               <span>{t.excelColSource}</span>
               <span>{t.excelColStatus}</span>
             </div>
+            </div>
             {shown.map((item) => (
               <Row
                 key={item.id}
                 item={item}
+                checked={picked.has(item.id)}
+                onCheck={() => toggle(item.id)}
                 open={openId === item.id}
                 onToggle={() => setOpenId(openId === item.id ? null : item.id)}
               />
@@ -156,7 +225,19 @@ export default function ExcelPage({ onBack }: { onBack: () => void }) {
 
 // One product: a table row on desktop, a compact line on phones; it opens the
 // editor for every column of the sheet.
-function Row({ item, open, onToggle }: { item: ExcelItem; open: boolean; onToggle: () => void }) {
+function Row({
+  item,
+  open,
+  onToggle,
+  checked,
+  onCheck,
+}: {
+  item: ExcelItem
+  open: boolean
+  onToggle: () => void
+  checked: boolean
+  onCheck: () => void
+}) {
   const { t } = useI18n()
   const { row } = item
   const missing = missingFields(row).length
@@ -169,11 +250,21 @@ function Row({ item, open, onToggle }: { item: ExcelItem; open: boolean; onToggl
     </span>
   )
   return (
-    <div className={`border-b border-line last:border-b-0 ${open ? 'bg-violet-soft/40' : ''}`}>
+    <div className={`border-b border-line last:border-b-0 ${open || checked ? 'bg-violet-soft/40' : ''}`}>
+      <div className="flex items-stretch">
+      <label className="flex shrink-0 cursor-pointer items-center pl-4">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onCheck}
+          aria-label={t.excelSelectRow(row.itemName || item.title || row.ean)}
+          className="h-4 w-4 accent-violet"
+        />
+      </label>
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className={`grid w-full grid-cols-[48px_minmax(0,1fr)] items-center gap-3 px-4 py-3 text-left transition hover:bg-violet-soft/60 ${COLS}`}
+        className={`grid min-w-0 flex-1 grid-cols-[48px_minmax(0,1fr)] items-center gap-3 px-4 py-3 text-left transition hover:bg-violet-soft/60 ${COLS}`}
       >
         <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#f7f7f8] p-1 md:h-14 md:w-14">
           {row.images[0] && (
@@ -206,6 +297,7 @@ function Row({ item, open, onToggle }: { item: ExcelItem; open: boolean; onToggl
         <span className="hidden truncate text-xs md:block">{item.market ?? '—'}</span>
         <span className="hidden md:block">{status}</span>
       </button>
+      </div>
       {open && <ItemEditor item={item} />}
     </div>
   )

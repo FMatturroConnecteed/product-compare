@@ -165,6 +165,16 @@ export function createStore(env: Env, root = process.cwd()) {
         await save()
       }),
 
+    /** Deletes several rows with a single write of the file. */
+    removeMany: (ids: string[]) =>
+      run(async () => {
+        const drop = new Set(ids)
+        const before = items.length
+        items = items.filter((i) => !drop.has(i.id))
+        await save()
+        return before - items.length
+      }),
+
     clear: () =>
       run(async () => {
         items = []
