@@ -99,7 +99,7 @@ export default function PrivacyPage({ onBack }: { onBack: () => void }) {
           <Section title="5. Con chi vengono condivisi">
             <List>
               <li>
-                <strong>Marketplace consultati</strong> (Amazon.it, MediaWorld, Unieuro, Subito.it): il nostro server visita le loro pagine
+                <strong>Marketplace consultati</strong> (Amazon.it, MediaWorld, Unieuro, Comet, Yeppon, Expert, IBS, BricoBravo, Subito.it): il nostro server visita le loro pagine
                 di ricerca e di prodotto con il termine che hai cercato. Ricevono il termine cercato, ma la richiesta parte dal nostro server,
                 non dal tuo dispositivo.
               </li>
@@ -207,7 +207,7 @@ export default function PrivacyPage({ onBack }: { onBack: () => void }) {
           <Section title="5. Who it is shared with">
             <List>
               <li>
-                <strong>Marketplaces queried</strong> (Amazon.it, MediaWorld, Unieuro, Subito.it): our server visits their search and
+                <strong>Marketplaces queried</strong> (Amazon.it, MediaWorld, Unieuro, Comet, Yeppon, Expert, IBS, BricoBravo, Subito.it): our server visits their search and
                 product pages with the term you searched for. They receive the search term, but the request comes from our server, not from
                 your device.
               </li>

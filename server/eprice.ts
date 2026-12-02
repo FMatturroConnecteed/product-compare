@@ -215,7 +215,7 @@ function normalizeEan(raw?: string) {
 // rejects text in block capitals. Short words (PS5, PC, USB, TV) stay as they are.
 function fixCaps(text: string) {
   let first = true
-  return text.replace(/[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*/g, (w) => {
+  return text.replace(/(?<![\w])[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*(?![\w])/g, (w) => {
     const out = w.length >= 5 && w === w.toUpperCase() ? (first ? w[0] + w.slice(1).toLowerCase() : w.toLowerCase()) : w
     first = false
     return out
@@ -253,7 +253,7 @@ function buildDescription(itemName: string, d: ProductDetails) {
     .trim()
     // Shop marketing ("Acquista online su MediaWorld.it…") is not product information.
     .split(/(?<=[.!?])\s+/)
-    .filter((s) => !/acquista|ordina|spedizion|negoz|mediaworld|unieuro|amazon|subito\.it|offerta|prezz/i.test(s))
+    .filter((s) => !/acquista|ordina|spedizion|negoz|mediaworld|unieuro|amazon|subito\.it|comet|yeppon|expert\.it|ibs\.it|bricobravo|offerta|prezz/i.test(s))
     .join(' ')
   // Many shops only repeat the title: add the main specs.
   if (text.length < itemName.length + 40) {
@@ -326,6 +326,8 @@ export function rowFromDetails(d: ProductDetails, offer: Offer): { row: ExcelRow
 export async function draftFromOffer(offer: Offer, env: Env): Promise<Draft> {
   let details: ProductDetails = { url: offer.url ?? '', images: [], highlights: [], specs: [], breadcrumb: [] }
   if (offer.url && isProductUrlAllowed(offer.url)) details = await scrapeProduct(offer.url, env)
+  // Offers typed in by hand may carry the EAN the user copied.
+  if (!details.gtin && offer.ean) details.gtin = offer.ean
   const { row, missing } = rowFromDetails(details, offer)
   const category = await suggestCategory(
     { title: details.title || offer.title, brand: row.manufacturer, breadcrumb: details.breadcrumb, market: offer.market },

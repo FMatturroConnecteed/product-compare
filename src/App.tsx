@@ -13,6 +13,8 @@ import {
 import ProductPage from './ProductPage.tsx'
 import PrivacyPage from './PrivacyPage.tsx'
 import ExcelPage from './ExcelPage.tsx'
+import ImageBox from './ProductImage.tsx'
+import { ManualOfferDialog, ManualTag } from './ManualOffer.tsx'
 import { useExcelItems } from './excel.ts'
 import { LanguageSwitcher, useI18n } from './i18n.tsx'
 import { buildPath, parseRoute } from './route.ts'
@@ -37,8 +39,8 @@ export default function App() {
   const [markets, setMarkets] = useState<MarketInfo[]>([])
   const [activeMarket, setActiveMarket] = useState<string | null>(null)
   const [sort, setSort] = useState<Sort>('price-asc')
-  const [includeDemo, setIncludeDemo] = useState(true)
   const [showSimilar, setShowSimilar] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
   const [itemId, setItemId] = useState(initialRoute.item)
   const [page, setPage] = useState(initialRoute.page)
   const [privacy, setPrivacy] = useState(initialRoute.privacy)
@@ -73,11 +75,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    getMarkets().then((m) => {
-      setMarkets(m)
-      // With real marketplaces configured, hide demo data by default.
-      if (m.some((x) => x.enabled && !x.demo)) setIncludeDemo(false)
-    })
+    getMarkets().then(setMarkets)
     // Restore a search (and product) from a shared URL.
     if (initialRoute.q) void run(initialRoute.q, initialRoute.item, initialRoute.page)
   }, [])
@@ -128,10 +126,7 @@ export default function App() {
     run(query)
   }
 
-  const allOffers = useMemo(
-    () => (data?.offers ?? []).filter((o) => includeDemo || !data?.demoMarkets.includes(o.market)),
-    [data, includeDemo],
-  )
+  const allOffers = useMemo(() => data?.offers ?? [], [data])
   // Marketplaces often pad results with loosely related products: compare only
   // offers whose title matches the query, unless the user asks for the rest.
   const relevantOffers = useMemo(
@@ -140,7 +135,7 @@ export default function App() {
   )
   const similarCount = allOffers.length - relevantOffers.length
   const offers = showSimilar || relevantOffers.length === 0 ? allOffers : relevantOffers
-  const summaries = useMemo(() => summarize(offers, data?.demoMarkets ?? []), [offers, data])
+  const summaries = useMemo(() => summarize(offers), [offers, data])
   const currency = mainCurrency(offers)
   const bestDeal = useMemo(
     () =>
@@ -210,8 +205,7 @@ export default function App() {
     const want = buildPath({ lang, q: activeQuery, item, title: selected?.title, page: currentPage, privacy, excel })
     if (location.pathname + location.search !== want) history.replaceState(history.state, '', want)
   }, [lang, activeQuery, itemId, selected, loading, currentPage, privacy, excel])
-  const realEnabled = markets.filter((m) => m.enabled && !m.demo)
-  const hasDemo = (data?.demoMarkets.length ?? 0) > 0
+  const realEnabled = markets.filter((m) => m.enabled)
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -308,7 +302,19 @@ export default function App() {
         {itemId && loading && !data && <LoadingGrid />}
 
         {selected && data && (
-          <ProductPage key={selected.id} offer={selected} offers={allOffers} query={data.query} onBack={closeProduct} onOpen={openProduct} onOpenExcel={openExcel} />
+          <ProductPage
+            key={selected.id}
+            offer={selected}
+            offers={allOffers}
+            query={data.query}
+            onBack={closeProduct}
+            onOpen={openProduct}
+            onOpenExcel={openExcel}
+            onRemoved={(id) => {
+              setData((d) => d && { ...d, offers: d.offers.filter((o) => o.id !== id) })
+              closeProduct()
+            }}
+          />
         )}
 
         {hasResults && !selected && (
@@ -321,7 +327,7 @@ export default function App() {
               </p>
             )}
 
-            {((hasDemo && realEnabled.length > 0) || (similarCount > 0 && relevantOffers.length > 0)) && (
+            {similarCount > 0 && relevantOffers.length > 0 && (
               <div className="flex flex-wrap gap-x-6 gap-y-2">
                 {similarCount > 0 && relevantOffers.length > 0 && (
                   <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-muted">
@@ -332,20 +338,11 @@ export default function App() {
                     {t.showSimilar(similarCount)}
                   </label>
                 )}
-                {hasDemo && realEnabled.length > 0 && (
-                  <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-muted">
-                    <input type="checkbox" checked={includeDemo} onChange={(e) => {
-                        setIncludeDemo(e.target.checked)
-                        setPage(1)
-                      }} className="accent-violet" />
-                    {t.includeDemo}
-                  </label>
-                )}
               </div>
             )}
 
             {offers.length === 0 ? (
-              <EmptyState query={data.query} />
+              <EmptyState query={data.query} onAddManual={() => setManualOpen(true)} />
             ) : (
               <>
                 {bestDeal && <BestDeal offer={bestDeal} total={offers.length} markets={summaries.length} onOpen={openProduct} />}
@@ -360,6 +357,13 @@ export default function App() {
                         </span>
                       )}
                     </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => setManualOpen(true)}
+                      className="rounded-full border border-line px-4 py-2 text-sm font-bold transition hover:border-ink"
+                    >
+                      {t.manualAdd}
+                    </button>
                     <select
                       value={sort}
                       onChange={(e) => {
@@ -373,6 +377,7 @@ export default function App() {
                       <option value="price-desc">{t.sortPriceDesc}</option>
                       <option value="relevance">{t.sortRelevance}</option>
                     </select>
+                    </div>
                   </div>
                   <MarketChips summaries={summaries} active={activeMarket} onSelect={selectMarket} />
                   <div className="mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-3">
@@ -389,6 +394,18 @@ export default function App() {
           </>
         )}
       </main>
+
+      {manualOpen && data && (
+        <ManualOfferDialog
+          query={data.query}
+          markets={summaries.map((s) => s.market)}
+          onClose={() => setManualOpen(false)}
+          onAdded={(offer) => {
+            setData((d) => d && { ...d, offers: [...d.offers, offer] })
+            setManualOpen(false)
+          }}
+        />
+      )}
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -425,7 +442,7 @@ function MarketsBadge({ markets }: { markets: MarketInfo[] }) {
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${m.enabled ? 'bg-violet' : 'bg-line'}`} />
               <div>
                 <p className="font-bold">
-                  {m.name} {m.demo && <DemoTag />}
+                  {m.name}
                 </p>
                 {!m.enabled && m.keyHint && <p className="text-muted">{t.needsKey(m.keyHint)}</p>}
               </div>
@@ -441,9 +458,16 @@ function BestDeal({ offer, total, markets, onOpen }: { offer: Offer; total: numb
   const { t, price } = useI18n()
   return (
     <section className="grid grid-cols-[auto_1fr] items-center gap-4 overflow-hidden rounded-3xl bg-ink p-5 text-white sm:grid-cols-[auto_1fr_auto] sm:gap-6 sm:p-8">
-      <button onClick={() => onOpen(offer)} aria-label={t.openProduct} className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-2 sm:h-28 sm:w-28 sm:p-3">
-        {offer.image ? <img src={offer.image} alt="" className="max-h-full max-w-full object-contain" /> : <SearchIcon />}
-      </button>
+      <ImageBox
+        as="button"
+        src={offer.image}
+        lazy={false}
+        onClick={() => onOpen(offer)}
+        aria-label={t.openProduct}
+        className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-2 sm:h-28 sm:w-28 sm:p-3"
+      >
+        {!offer.image && <SearchIcon />}
+      </ImageBox>
       <div className="min-w-0">
         <p className="mb-1 text-xs font-bold tracking-wide text-violet uppercase sm:mb-2 sm:text-sm">{t.bestPrice}</p>
         <button onClick={() => onOpen(offer)} className="text-left hover:underline">
@@ -494,7 +518,6 @@ function ComparisonTable({
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-1.5 font-bold">
                     {s.market}
-                    {s.demo && <DemoTag />}
                     {isCheapest && <span className="rounded-full bg-violet px-2 py-0.5 text-[10px] font-bold text-white uppercase">{t.cheapest}</span>}
                   </span>
                   <span className="mt-1 block text-xs text-muted">
@@ -539,7 +562,6 @@ function ComparisonTable({
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-2 font-bold whitespace-nowrap">
                       {s.market}
-                      {s.demo && <DemoTag />}
                       {isCheapest && (
                         <span className="rounded-full bg-violet px-2 py-0.5 text-[11px] font-bold text-white uppercase">{t.cheapest}</span>
                       )}
@@ -623,19 +645,22 @@ function OfferCard({ offer, isBest, onOpen }: { offer: Offer; isBest: boolean; o
         isBest ? 'border-violet ring-1 ring-violet' : 'border-line hover:border-ink'
       }`}
     >
-      <div className="relative mb-3 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-[#f7f7f8] sm:mb-4 sm:aspect-[4/3]">
-        {offer.image ? (
-          <img src={offer.image} alt="" loading="lazy" className="max-h-[85%] max-w-[85%] object-contain mix-blend-multiply" />
-        ) : (
-          <SearchIcon />
-        )}
+      <ImageBox
+        src={offer.image}
+        className="relative mb-3 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-[#f7f7f8] sm:mb-4 sm:aspect-[4/3]"
+        imgClassName="max-h-[85%] max-w-[85%] object-contain"
+      >
+        {!offer.image && <SearchIcon />}
         {isBest && (
           <span className="absolute top-2 left-2 rounded-full bg-violet px-2 py-0.5 text-[10px] font-bold text-white uppercase sm:top-3 sm:left-3 sm:px-2.5 sm:py-1 sm:text-[11px]">
             {t.bestPrice}
           </span>
         )}
-      </div>
-      <p className="mb-1 truncate text-[10px] font-bold tracking-wide text-violet uppercase sm:text-xs">{offer.market}</p>
+      </ImageBox>
+      <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[10px] font-bold tracking-wide text-violet uppercase sm:text-xs">
+        <span className="truncate">{offer.market}</span>
+        {offer.manual && <ManualTag />}
+      </p>
       <h3 className="line-clamp-2 flex-1 text-sm leading-snug font-medium sm:text-base">{offer.title}</h3>
       <div className="mt-3 flex flex-col gap-1 sm:mt-4 sm:flex-row sm:items-end sm:justify-between sm:gap-2">
         <p className="text-lg font-black tracking-tight sm:text-2xl">{price(offer.price, offer.currency)}</p>
@@ -708,7 +733,7 @@ function SourceNotices({ data, realEnabled }: { data: SearchResponse; realEnable
     <div className="space-y-2 empty:hidden">
       {!realEnabled && (
         <p className="rounded-xl border border-line bg-violet-soft px-4 py-3 text-sm">
-          <span className="font-bold">{t.demoModeTitle}</span> {t.demoModeText}
+          <span className="font-bold">{t.noMarketsTitle}</span> {t.noMarketsText}
         </p>
       )}
       {failed.map((s) => (
@@ -720,12 +745,15 @@ function SourceNotices({ data, realEnabled }: { data: SearchResponse; realEnable
   )
 }
 
-function EmptyState({ query }: { query: string }) {
+function EmptyState({ query, onAddManual }: { query: string; onAddManual: () => void }) {
   const { t } = useI18n()
   return (
     <div className="rounded-3xl border border-dashed border-line px-6 py-16 text-center">
       <p className="text-2xl font-black">{t.noResults(query)}</p>
       <p className="mt-2 text-muted">{t.noResultsHint}</p>
+      <button onClick={onAddManual} className="mt-6 rounded-full border border-line px-5 py-2.5 text-sm font-bold transition hover:border-ink">
+        {t.manualAdd}
+      </button>
     </div>
   )
 }
@@ -738,10 +766,6 @@ function LoadingGrid() {
       ))}
     </div>
   )
-}
-
-function DemoTag() {
-  return <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-bold tracking-wide text-muted uppercase">demo</span>
 }
 
 function SearchIcon() {

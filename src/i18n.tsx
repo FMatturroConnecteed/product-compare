@@ -19,7 +19,6 @@ const it = {
   noExactMatch: (q: string) => `Nessuna offerta corrisponde esattamente a “${q}”.`,
   similarShownHint: 'Ti mostriamo i prodotti simili trovati dai market: controlla che siano quello che cerchi prima di confrontarli.',
   showSimilar: (n: number) => `Mostra anche ${n} prodotti simili`,
-  includeDemo: 'Includi market demo',
   allOffers: 'Tutte le offerte',
   sortLabel: 'Ordina',
   sortPriceAsc: 'Prezzo: dal più basso',
@@ -48,9 +47,8 @@ const it = {
   bestOfferLink: 'Offerta migliore →',
   clickMarketHint: 'Clicca su un market per vedere solo le sue offerte.',
   all: 'Tutti',
-  demoModeTitle: 'Modalità demo:',
-  demoModeText:
-    'stai vedendo solo market di prova (DummyJSON, Fake Store). Aggiungi una chiave gratuita SerpApi o eBay in .env, o installa Brave, per confrontare prezzi reali.',
+  noMarketsTitle: 'Nessun market attivo:',
+  noMarketsText: 'installa Brave (o imposta BRAVE_PATH), oppure aggiungi una chiave gratuita SerpApi o eBay in .env.',
   marketFailed: (name: string, err: string) => `${name} non ha risposto: ${err}`,
   noResults: (q: string) => `Nessun risultato per “${q}”`,
   noResultsHint: 'Prova con un termine più generico.',
@@ -135,6 +133,26 @@ const it = {
   excelGpsrHint: 'Dati del produttore richiesti da ePRICE. Li ricordo per marca: per il prossimo prodotto dello stesso produttore si compilano da soli.',
   excelBack: '← Torna ai risultati',
   excelRequired: 'obbligatorio',
+  manualAdd: '+ Aggiungi offerta a mano',
+  manualTitle: 'Aggiungi un’offerta a mano',
+  manualIntro:
+    'Per i market che non si possono leggere in automatico (eBay, ManoMano, Temu…): apri il prodotto nel tuo browser e copia qui i dati. L’offerta comparirà in questa ricerca e in quelle che corrispondono al nome.',
+  manualMarket: 'Market',
+  manualPrice: 'Prezzo (€)',
+  manualProduct: 'Nome del prodotto',
+  manualUrl: 'Link al prodotto',
+  manualImage: 'Link all’immagine',
+  manualImageHint: 'Immagine: sul sito del market, clic destro sulla foto → “Copia indirizzo immagine”.',
+  manualCondition: 'Condizione',
+  manualNew: 'Nuovo',
+  manualUsed: 'Usato',
+  manualRefurbished: 'Ricondizionato',
+  manualCancel: 'Annulla',
+  manualSave: 'Salva offerta',
+  manualTag: 'a mano',
+  manualNote: (date: string) => `Offerta inserita a mano il ${date}: il prezzo non si aggiorna da solo, controllalo sul sito del market.`,
+  manualDelete: 'Elimina offerta',
+  manualDeleteConfirm: 'Eliminare questa offerta inserita a mano?',
 }
 
 type Dict = typeof it
@@ -154,7 +172,6 @@ const en: Dict = {
   noExactMatch: (q) => `No offer exactly matches “${q}”.`,
   similarShownHint: 'Here are similar products the marketplaces found: check they are what you want before comparing.',
   showSimilar: (n) => `Also show ${n} similar products`,
-  includeDemo: 'Include demo marketplaces',
   allOffers: 'All offers',
   sortLabel: 'Sort',
   sortPriceAsc: 'Price: low to high',
@@ -183,9 +200,8 @@ const en: Dict = {
   bestOfferLink: 'Best offer →',
   clickMarketHint: 'Click a marketplace to see only its offers.',
   all: 'All',
-  demoModeTitle: 'Demo mode:',
-  demoModeText:
-    'you are only seeing test marketplaces (DummyJSON, Fake Store). Add a free SerpApi or eBay key in .env, or install Brave, to compare real prices.',
+  noMarketsTitle: 'No marketplace active:',
+  noMarketsText: 'install Brave (or set BRAVE_PATH), or add a free SerpApi or eBay key in .env.',
   marketFailed: (name, err) => `${name} didn’t respond: ${err}`,
   noResults: (q) => `No results for “${q}”`,
   noResultsHint: 'Try a broader term.',
@@ -268,6 +284,26 @@ const en: Dict = {
   excelGpsrHint: 'Producer details required by ePRICE. They are remembered per brand: the next product from the same producer is filled in automatically.',
   excelBack: '← Back to results',
   excelRequired: 'required',
+  manualAdd: '+ Add an offer by hand',
+  manualTitle: 'Add an offer by hand',
+  manualIntro:
+    'For marketplaces that cannot be read automatically (eBay, ManoMano, Temu…): open the product in your browser and copy its details here. The offer will show up in this search and in searches matching its name.',
+  manualMarket: 'Marketplace',
+  manualPrice: 'Price (€)',
+  manualProduct: 'Product name',
+  manualUrl: 'Product link',
+  manualImage: 'Image link',
+  manualImageHint: 'Image: on the marketplace, right-click the photo → “Copy image address”.',
+  manualCondition: 'Condition',
+  manualNew: 'New',
+  manualUsed: 'Used',
+  manualRefurbished: 'Refurbished',
+  manualCancel: 'Cancel',
+  manualSave: 'Save offer',
+  manualTag: 'by hand',
+  manualNote: (date) => `Offer added by hand on ${date}: the price does not update by itself, check it on the marketplace.`,
+  manualDelete: 'Delete offer',
+  manualDeleteConfirm: 'Delete this offer added by hand?',
 }
 
 const DICTS: Record<Lang, Dict> = { it, en }
@@ -324,6 +360,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         if (/^bloccato dal sito/i.test(text)) return t.blocked
         if (/^Dettagli non disponibili|^Market non supportato/i.test(text)) return t.detailsUnavailable
         if (text === 'Usato') return t.used
+        if (text === 'Nuovo') return t.manualNew
+        if (text === 'Ricondizionato') return t.manualRefurbished
         return text
       },
     }

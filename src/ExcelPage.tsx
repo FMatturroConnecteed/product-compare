@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from './i18n.tsx'
+import ImageBox from './ProductImage.tsx'
 import {
   clearExcel,
   EXCEL_FILE_URL,
@@ -266,11 +267,11 @@ function Row({
         aria-expanded={open}
         className={`grid min-w-0 flex-1 grid-cols-[48px_minmax(0,1fr)] items-center gap-3 px-4 py-3 text-left transition hover:bg-violet-soft/60 ${COLS}`}
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#f7f7f8] p-1 md:h-14 md:w-14">
-          {row.images[0] && (
-            <img src={row.images[0]} alt="" loading="lazy" className="max-h-full max-w-full object-contain mix-blend-multiply" />
-          )}
-        </span>
+        <ImageBox
+          as="span"
+          src={row.images[0]}
+          className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#f7f7f8] p-1 md:h-14 md:w-14"
+        />
         <span className="min-w-0">
           <span className="line-clamp-2 text-sm font-bold">{row.itemName || item.title || '—'}</span>
           <span className="mt-0.5 block truncate text-xs text-muted">
@@ -367,9 +368,11 @@ function ItemEditor({ item }: { item: ExcelItem }) {
       <div className="grid gap-3 sm:grid-cols-2">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="flex items-center gap-2">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#f7f7f8] p-1">
-              {row.images[i] && <img src={row.images[i]} alt="" className="max-h-full max-w-full object-contain mix-blend-multiply" />}
-            </div>
+            <ImageBox
+              src={row.images[i]}
+              lazy={false}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#f7f7f8] p-1"
+            />
             <input
               value={row.images[i] ?? ''}
               placeholder={i === 0 ? `main_image_url (${t.excelRequired})` : `other_image_url${i}`}

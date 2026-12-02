@@ -9,13 +9,17 @@ export type Offer = {
   rating?: number
   reviews?: number
   condition?: string
+  /** Typed in by hand from the site (markets that cannot be read automatically). */
+  manual?: boolean
+  addedAt?: string
+  ean?: string
 }
 
-export type SourceStatus = { id: string; name: string; demo: boolean; ok: boolean; count: number; error?: string }
+export type SourceStatus = { id: string; name: string; ok: boolean; count: number; error?: string }
 
-export type SearchResponse = { query: string; offers: Offer[]; sources: SourceStatus[]; demoMarkets: string[] }
+export type SearchResponse = { query: string; offers: Offer[]; sources: SourceStatus[] }
 
-export type MarketInfo = { id: string; name: string; demo: boolean; enabled: boolean; keyHint?: string }
+export type MarketInfo = { id: string; name: string; enabled: boolean; keyHint?: string }
 
 export async function searchProducts(q: string, signal?: AbortSignal): Promise<SearchResponse> {
   const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal })
@@ -42,6 +46,34 @@ export async function getProductDetails(url: string, signal?: AbortSignal): Prom
   return res.json()
 }
 
+export type ManualOfferInput = {
+  market: string
+  title: string
+  price: string
+  url?: string
+  image?: string
+  ean?: string
+  condition?: string
+  query?: string
+}
+
+/** Saves an offer typed in by hand; it shows up in every search it matches. */
+export async function addManualOffer(input: ManualOfferInput): Promise<Offer> {
+  const res = await fetch('/api/manual-offers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(body?.error ?? `Errore ${res.status}`)
+  return body.offer
+}
+
+export async function deleteManualOffer(id: string) {
+  const res = await fetch(`/api/manual-offers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`Errore ${res.status}`)
+}
+
 export async function getMarkets(): Promise<MarketInfo[]> {
   const res = await fetch('/api/markets')
   if (!res.ok) return []
@@ -62,7 +94,6 @@ export function formatPrice(value: number, currency: string, locale = 'it-IT') {
 
 export type MarketSummary = {
   market: string
-  demo: boolean
   count: number
   min: number
   avg: number
@@ -71,7 +102,7 @@ export type MarketSummary = {
 }
 
 // Groups offers by market and computes min / average price per market.
-export function summarize(offers: Offer[], demoMarkets: string[]): MarketSummary[] {
+export function summarize(offers: Offer[]): MarketSummary[] {
   const groups = new Map<string, Offer[]>()
   for (const o of offers) groups.set(o.market, [...(groups.get(o.market) ?? []), o])
   return [...groups.entries()]
@@ -79,7 +110,6 @@ export function summarize(offers: Offer[], demoMarkets: string[]): MarketSummary
       const best = list.reduce((a, b) => (b.price < a.price ? b : a))
       return {
         market,
-        demo: demoMarkets.includes(market),
         count: list.length,
         min: best.price,
         avg: list.reduce((s, o) => s + o.price, 0) / list.length,

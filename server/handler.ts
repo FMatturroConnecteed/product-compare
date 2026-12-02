@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { listProviders, searchAll, type Env } from './providers.ts'
-import { isProductUrlAllowed, scrapeProduct } from './scraper.ts'
+import { isImageUrlAllowed, isProductUrlAllowed, scrapeProduct } from './scraper.ts'
 import { draftFromOffer, getCategory, parseRow, searchCategories } from './eprice.ts'
 import { createStore, type ItemMeta } from './epriceStore.ts'
+import { createManualOffers } from './manualOffers.ts'
 import type { Offer } from './providers.ts'
 
 async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
@@ -48,6 +49,7 @@ const send = (res: ServerResponse, status: number, body: unknown) => {
 // Handles /api/* requests. Returns false when the URL is not an API route.
 export function createApiHandler(env: Env) {
   const store = createStore(env)
+  const manual = createManualOffers(env)
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     if (!url.pathname.startsWith('/api/')) return false
@@ -64,10 +66,60 @@ export function createApiHandler(env: Env) {
         return true
       }
       try {
-        send(res, 200, await searchAll(q, env))
+        const [found, extra] = await Promise.all([searchAll(q, env), manual.match(q)])
+        send(res, 200, { ...found, offers: [...found.offers, ...extra] })
       } catch (err) {
         send(res, 500, { error: String(err) })
       }
+      return true
+    }
+
+    // Same-origin copy of a market's product photo, so the page can read its
+    // colours (most shop CDNs send no CORS headers). Other hosts: plain redirect.
+    if (url.pathname === '/api/img') {
+      const target = url.searchParams.get('u') ?? ''
+      if (!isImageUrlAllowed(target)) {
+        if (/^https?:\/\//.test(target)) {
+          res.statusCode = 302
+          res.setHeader('Location', target)
+          res.end()
+        } else send(res, 400, { error: 'URL immagine non valido' })
+        return true
+      }
+      try {
+        const r = await fetch(target, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', Accept: 'image/*' },
+          signal: AbortSignal.timeout(10_000),
+        })
+        const type = r.headers.get('content-type') ?? ''
+        if (!r.ok || !type.startsWith('image/')) throw new Error(`HTTP ${r.status} ${type}`)
+        const body = Buffer.from(await r.arrayBuffer())
+        if (body.length > 8 * 1024 * 1024) throw new Error('immagine troppo grande')
+        res.statusCode = 200
+        res.setHeader('Content-Type', type)
+        res.setHeader('Cache-Control', 'public, max-age=86400')
+        res.end(body)
+      } catch {
+        res.statusCode = 302 // let the browser try the original
+        res.setHeader('Location', target)
+        res.end()
+      }
+      return true
+    }
+
+    // Offers typed in by hand.
+    if (url.pathname === '/api/manual-offers' && req.method === 'POST') {
+      try {
+        send(res, 200, { offer: await manual.add(await readJson(req)) })
+      } catch (err) {
+        send(res, 400, { error: err instanceof Error ? err.message : String(err) })
+      }
+      return true
+    }
+    const manualPath = url.pathname.match(/^\/api\/manual-offers\/([\w-]+)$/)
+    if (manualPath && req.method === 'DELETE') {
+      await manual.remove(manualPath[1])
+      send(res, 200, { ok: true })
       return true
     }
 

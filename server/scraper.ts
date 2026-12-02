@@ -65,8 +65,19 @@ type SiteConfig = {
   priceExclude?: string
   /** Product link; defaults to the first link in the card. */
   link?: string
+  /** Product photo; defaults to the first image in the card. */
+  image?: string
   currency?: string
   condition?: string
+  /** Read the title / price from this attribute of the element instead of its text. */
+  titleAttr?: string
+  priceAttr?: string
+  /** The price is a plain number to divide by this (100 for prices in cents). */
+  priceDivisor?: number
+  /** Results come from the page's JSON-LD ItemList instead of product cards. */
+  jsonLd?: boolean
+  /** Titles written all in capitals get normal casing. */
+  fixCaps?: boolean
 }
 
 type RawItem = { title: string; price: string; image?: string; url?: string }
@@ -78,16 +89,22 @@ function readCards(cfg: {
   price: string
   priceExclude?: string
   link?: string
+  image?: string
+  titleAttr?: string
+  priceAttr?: string
   max: number
 }): RawItem[] {
   const items: RawItem[] = []
   for (const card of document.querySelectorAll(cfg.card)) {
-    const img = card.querySelector('img')
+    const img = card.querySelector<HTMLImageElement>(cfg.image ?? 'img')
+    const titleEl = card.querySelector(cfg.title)
     const title =
-      card.querySelector(cfg.title)?.textContent?.trim() || img?.getAttribute('alt')?.trim() || ''
+      (cfg.titleAttr ? titleEl?.getAttribute(cfg.titleAttr) : titleEl?.textContent)?.trim() ||
+      img?.getAttribute('alt')?.trim() ||
+      ''
     const priceEl = card.querySelector(cfg.price)?.cloneNode(true) as Element | undefined
     if (priceEl && cfg.priceExclude) priceEl.querySelectorAll(cfg.priceExclude).forEach((e) => e.remove())
-    const price = priceEl?.textContent?.trim() ?? ''
+    const price = (cfg.priceAttr ? priceEl?.getAttribute(cfg.priceAttr) : priceEl?.textContent)?.trim() ?? ''
     const link = card.querySelector(cfg.link ?? 'a[href]') ?? card.closest('a[href]')
     const src = img?.currentSrc || img?.getAttribute('src') || img?.getAttribute('data-src') || undefined
     if (!title || !price) continue
@@ -100,6 +117,53 @@ function readCards(cfg: {
     if (items.length >= cfg.max) break
   }
   return items
+}
+
+// Runs inside the page: reads the products of a schema.org ItemList in JSON-LD.
+function readJsonLdList(max: number): RawItem[] {
+  const items: RawItem[] = []
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object' || items.length >= max) return
+    if (Array.isArray(node)) return node.forEach(walk)
+    const o = node as Record<string, unknown>
+    if (o['@type'] === 'ItemList' && Array.isArray(o.itemListElement)) {
+      for (const el of o.itemListElement as Record<string, unknown>[]) {
+        const p = (el?.item ?? el) as Record<string, unknown>
+        const offers = (Array.isArray(p?.offers) ? p.offers[0] : p?.offers) as Record<string, unknown> | undefined
+        const image = Array.isArray(p?.image) ? p.image[0] : p?.image
+        const title = typeof p?.name === 'string' ? p.name.trim() : ''
+        const price = offers?.price ?? offers?.lowPrice
+        if (!title || price == null) continue
+        items.push({
+          title,
+          price: String(price),
+          image: typeof image === 'string' ? new URL(image, location.href).href : undefined,
+          url: typeof p.url === 'string' ? new URL(p.url, location.href).href : undefined,
+        })
+        if (items.length >= max) return
+      }
+      return
+    }
+    Object.values(o).forEach(walk)
+  }
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      walk(JSON.parse(s.textContent ?? ''))
+    } catch {
+      /* malformed block */
+    }
+  }
+  return items
+}
+
+// Capitalised words (5+ letters) to lower case, keeping model codes like "RTX".
+function fixCaps(text: string) {
+  let first = true
+  return text.replace(/(?<![\w])[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*(?![\w])/g, (w) => {
+    const out = w.length >= 5 && w === w.toUpperCase() ? (first ? w[0] + w.slice(1).toLowerCase() : w.toLowerCase()) : w
+    first = false
+    return out
+  })
 }
 
 // "€ 1.049,00", "1249,00€", "1249,– €", "580 €" -> 1049, 1249, 1249, 580.
@@ -150,14 +214,16 @@ async function scrape(site: SiteConfig, q: string, env: Env): Promise<Offer[]> {
     // Scroll a bit so lazy-loaded cards and images appear.
     await page.evaluate(() => window.scrollBy(0, 2000))
     await new Promise((r) => setTimeout(r, 1200))
-    const { card, title: titleSel, price, priceExclude, link } = site
-    const raw = await page.evaluate(readCards, { card, title: titleSel, price, priceExclude, link, max: MAX_ITEMS })
+    const { card, title: titleSel, price, priceExclude, link, image, titleAttr, priceAttr } = site
+    const raw = site.jsonLd
+      ? await page.evaluate(readJsonLdList, MAX_ITEMS)
+      : await page.evaluate(readCards, { card, title: titleSel, price, priceExclude, link, image, titleAttr, priceAttr, max: MAX_ITEMS })
     const offers = raw
       .map((r): Offer => ({
         id: `${site.id}-${shortHash(r.url ?? r.title)}`,
         market: site.name,
-        title: r.title.replace(/\s+/g, ' '),
-        price: parseEuro(r.price),
+        title: (site.fixCaps ? fixCaps(r.title) : r.title).replace(/\s+/g, ' '),
+        price: site.priceDivisor ? Number(r.price) / site.priceDivisor : parseEuro(r.price),
         currency: site.currency ?? 'EUR',
         image: r.image,
         url: r.url,
@@ -210,6 +276,59 @@ const SITES: SiteConfig[] = [
     price: 'p[class*="index-module_price"]',
     condition: 'Usato',
   },
+  {
+    id: 'comet',
+    name: 'Comet',
+    url: (q) => `https://www.comet.it/search?iq=${enc(q)}`,
+    card: 'div.c-cd-prodotto',
+    title: '.c-cd-prodotto__titolo',
+    price: '.c-cd-prodotto__prezzo-finale',
+    link: 'a.c-cd-prodotto__top',
+  },
+  {
+    id: 'yeppon',
+    name: 'Yeppon',
+    url: (q) => `https://www.yeppon.it/search?q=${enc(q)}&type=product`,
+    card: 'div.product-card__wrapper',
+    // Title and price (in cents) sit on the wishlist button's data attributes.
+    title: '[data-title]',
+    titleAttr: 'data-title',
+    price: '[data-price]',
+    priceAttr: 'data-price',
+    priceDivisor: 100,
+    link: 'a[href*="/products/"]',
+  },
+  {
+    id: 'expert',
+    name: 'Expert',
+    url: (q) => `https://www.expert.it/it/it/exp/shop/search?terms=${enc(q)}`,
+    card: 'script[type="application/ld+json"]',
+    title: '',
+    price: '',
+    jsonLd: true,
+    priceDivisor: 1,
+    fixCaps: true,
+  },
+  {
+    id: 'ibs',
+    name: 'IBS',
+    url: (q) => `https://www.ibs.it/search/?ts=as&query=${enc(q)}`,
+    card: 'div.cc-product-list-item',
+    title: 'a.cc-title',
+    price: '.cc-price',
+    link: 'a.cc-title',
+    image: 'img.cc-img', // the first image in the card is the wishlist icon
+  },
+  {
+    id: 'bricobravo',
+    name: 'BricoBravo',
+    url: (q) => `https://www.bricobravo.com/search?q=${enc(q)}&type=product`,
+    // Only the results grid: the header menu also holds product cards (promos).
+    card: '[id*="__main"] div.product-card__wrapper',
+    title: 'a.reversed-link',
+    price: '.f-price__sale .f-price-item--sale',
+    link: 'a[href*="/products/"]',
+  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -234,6 +353,34 @@ export type ProductDetails = {
 }
 
 const ALLOWED_HOSTS = new Set(SITES.map((s) => new URL(s.url('x')).hostname))
+
+// Image CDNs of the markets, for the same-origin image proxy (/api/img).
+const IMAGE_HOSTS = [
+  'media-amazon.com',
+  'ssl-images-amazon.com',
+  'mmsrg.com',
+  'unieuro.it',
+  'sbito.it',
+  'comet.it',
+  'yeppon.it',
+  'expert.it',
+  'd3s2y7lmzr67yx.cloudfront.net', // Expert
+  'ibs.it',
+  'bricobravo.com',
+  // Photos of offers typed in by hand.
+  'ebayimg.com',
+  'manomano.com',
+  'kwcdn.com', // Temu
+]
+
+export function isImageUrlAllowed(url: string) {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && IMAGE_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))
+  } catch {
+    return false
+  }
+}
 
 export function isProductUrlAllowed(url: string) {
   try {
@@ -305,6 +452,25 @@ function readProduct(): Omit<ProductDetails, 'url'> {
     const spans = [...li.children].filter((c) => c.tagName === 'SPAN')
     if (spans.length === 2 && li.children.length === 2) addSpec(spans[0].textContent ?? '', spans[1].textContent ?? '')
   }
+  for (const dt of document.querySelectorAll('dt')) {
+    if (dt.nextElementSibling?.tagName === 'DD') addSpec(dt.textContent ?? '', dt.nextElementSibling.textContent ?? '')
+  }
+  // "label" / "value" blocks (IBS, Yeppon…): pair a label with the single value next to it.
+  for (const label of document.querySelectorAll('[class*="label" i]')) {
+    if (label.closest('form, button, nav, header, footer')) continue
+    let box = label.parentElement
+    for (let depth = 0; depth < 3 && box; depth++, box = box.parentElement) {
+      // Nested value wrappers (div.value > span.value) count once: keep the innermost.
+      const values = [...box.querySelectorAll('[class*="value" i]')].filter(
+        (v) => !label.contains(v) && !v.contains(label) && !v.querySelector('[class*="value" i]'),
+      )
+      if (values.length === 1) {
+        addSpec(label.textContent ?? '', values[0].textContent ?? '')
+        break
+      }
+      if (values.length > 1) break
+    }
+  }
 
   const highlights = [...document.querySelectorAll('#feature-bullets li')]
     .map((li) => clean(li.textContent))
@@ -325,7 +491,16 @@ function readProduct(): Omit<ProductDetails, 'url'> {
     )
     breadcrumb = [...links].map((a) => clean(a.textContent)).filter(Boolean)
   }
-  breadcrumb = [...new Set(breadcrumb)].filter((c) => !/^(home|homepage|mediaworld|unieuro|amazon(\.it)?)$/i.test(c)).slice(0, 6)
+  breadcrumb = [...new Set(breadcrumb)].filter(
+    (c) => !/^(home|homepage|mediaworld|unieuro|amazon(\.it)?|comet|yeppon|expert|ibs(\.it)?|bricobravo)$/i.test(c),
+  )
+  // Many shops end the breadcrumb with the product's own name: that is not a category.
+  const productName = clean(str(product.name) ?? document.querySelector('h1')?.textContent).toLowerCase()
+  const last = breadcrumb.at(-1)?.toLowerCase()
+  if (last && productName && last.length >= 12 && (last.length > 40 || productName.startsWith(last.slice(0, 25)) || last.startsWith(productName.slice(0, 25)))) {
+    breadcrumb.pop()
+  }
+  breadcrumb = breadcrumb.slice(0, 6)
 
   const amazonRating = document.querySelector('#acrPopover')?.getAttribute('title')
   const amazonReviews = document.querySelector('#acrCustomerReviewText')?.textContent
@@ -337,8 +512,9 @@ function readProduct(): Omit<ProductDetails, 'url'> {
       clean(
         str(product.name) ??
           document.querySelector('#productTitle')?.textContent ??
-          meta('og:title') ??
+          // The page heading is cleaner than og:title, which often carries shop suffixes.
           document.querySelector('h1')?.textContent ??
+          meta('og:title') ??
           document.title,
       ) || undefined,
     description: (str(product.description) ?? meta('og:description') ?? meta('description'))?.trim(),
@@ -391,7 +567,6 @@ export async function scrapeProduct(url: string, env: Env): Promise<ProductDetai
 export const scraperProviders: Provider[] = SITES.map((site) => ({
   id: site.id,
   name: site.name,
-  demo: false,
   keyHint: 'Brave installato (o BRAVE_PATH)',
   enabled: (env) => env.SCRAPER !== 'off' && Boolean(bravePath(env)),
   search: (q, env) => scrape(site, q, env),

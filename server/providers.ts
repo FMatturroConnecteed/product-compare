@@ -1,5 +1,5 @@
 // Marketplace providers. Each one turns a query into a list of normalized offers.
-// Providers without a key always run; keyed providers run only when their env vars are set.
+// Keyed providers run only when their env vars are set; the scrapers need Brave.
 import { scraperProviders } from './scraper.ts'
 
 export type Offer = {
@@ -13,6 +13,10 @@ export type Offer = {
   rating?: number
   reviews?: number
   condition?: string
+  /** Typed in by hand from the site (markets that cannot be read automatically). */
+  manual?: boolean
+  addedAt?: string
+  ean?: string
 }
 
 export type Env = Record<string, string | undefined>
@@ -20,7 +24,6 @@ export type Env = Record<string, string | undefined>
 export type Provider = {
   id: string
   name: string
-  demo: boolean
   keyHint?: string
   enabled: (env: Env) => boolean
   search: (q: string, env: Env) => Promise<Offer[]>
@@ -32,68 +35,6 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return (await res.json()) as T
-}
-
-const matches = (q: string, text: string) => {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const t = text.toLowerCase()
-  return words.every((w) => t.includes(w))
-}
-
-const dummyjson: Provider = {
-  id: 'dummyjson',
-  name: 'DummyJSON Store',
-  demo: true,
-  enabled: () => true,
-  async search(q) {
-    type R = {
-      products: { id: number; title: string; price: number; thumbnail: string; rating: number; brand?: string }[]
-    }
-    const data = await getJson<R>(`https://dummyjson.com/products/search?q=${encodeURIComponent(q)}&limit=30`)
-    return data.products.map((p) => ({
-      id: `dummyjson-${p.id}`,
-      market: this.name,
-      title: p.title,
-      price: p.price,
-      currency: 'USD',
-      image: p.thumbnail,
-      url: `https://dummyjson.com/products/${p.id}`,
-      rating: p.rating,
-    }))
-  },
-}
-
-const fakestore: Provider = {
-  id: 'fakestore',
-  name: 'Fake Store',
-  demo: true,
-  enabled: () => true,
-  async search(q) {
-    type R = {
-      id: number
-      title: string
-      price: number
-      image: string
-      category: string
-      description: string
-      rating?: { rate: number; count: number }
-    }[]
-    // No search endpoint: fetch the (small) catalog and filter here.
-    const data = await getJson<R>('https://fakestoreapi.com/products')
-    return data
-      .filter((p) => matches(q, `${p.title} ${p.category} ${p.description}`))
-      .map((p) => ({
-        id: `fakestore-${p.id}`,
-        market: this.name,
-        title: p.title,
-        price: p.price,
-        currency: 'USD',
-        image: p.image,
-        url: `https://fakestoreapi.com/products/${p.id}`,
-        rating: p.rating?.rate,
-        reviews: p.rating?.count,
-      }))
-  },
 }
 
 let ebayToken: { value: string; expires: number } | undefined
@@ -116,7 +57,6 @@ async function getEbayToken(env: Env) {
 const ebay: Provider = {
   id: 'ebay',
   name: 'eBay',
-  demo: false,
   keyHint: 'EBAY_CLIENT_ID + EBAY_CLIENT_SECRET (developer.ebay.com, gratuito)',
   enabled: (env) => Boolean(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET),
   async search(q, env) {
@@ -160,7 +100,6 @@ const ebay: Provider = {
 const googleShopping: Provider = {
   id: 'google-shopping',
   name: 'Google Shopping',
-  demo: false,
   keyHint: 'SERPAPI_KEY (serpapi.com, piano gratuito)',
   enabled: (env) => Boolean(env.SERPAPI_KEY),
   async search(q, env) {
@@ -204,9 +143,9 @@ const googleShopping: Provider = {
   },
 }
 
-export const providers: Provider[] = [googleShopping, ebay, ...scraperProviders, dummyjson, fakestore]
+export const providers: Provider[] = [googleShopping, ebay, ...scraperProviders]
 
-export type SourceStatus = { id: string; name: string; demo: boolean; ok: boolean; count: number; error?: string }
+export type SourceStatus = { id: string; name: string; ok: boolean; count: number; error?: string }
 
 export async function searchAll(q: string, env: Env) {
   const active = providers.filter((p) => p.enabled(env))
@@ -216,14 +155,13 @@ export async function searchAll(q: string, env: Env) {
     const p = active[i]
     if (r.status === 'fulfilled') {
       offers.push(...r.value)
-      return { id: p.id, name: p.name, demo: p.demo, ok: true, count: r.value.length }
+      return { id: p.id, name: p.name, ok: true, count: r.value.length }
     }
-    return { id: p.id, name: p.name, demo: p.demo, ok: false, count: 0, error: String(r.reason?.message ?? r.reason) }
+    return { id: p.id, name: p.name, ok: false, count: 0, error: String(r.reason?.message ?? r.reason) }
   })
-  const demoMarkets = active.filter((p) => p.demo).map((p) => p.name)
-  return { query: q, offers, sources, demoMarkets }
+  return { query: q, offers, sources }
 }
 
 export function listProviders(env: Env) {
-  return providers.map((p) => ({ id: p.id, name: p.name, demo: p.demo, enabled: p.enabled(env), keyHint: p.keyHint }))
+  return providers.map((p) => ({ id: p.id, name: p.name, enabled: p.enabled(env), keyHint: p.keyHint }))
 }

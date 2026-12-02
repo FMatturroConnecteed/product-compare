@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { findMatches, getProductDetails, sameColour, type Match, type Offer, type ProductDetails } from './api.ts'
+import { deleteManualOffer, findMatches, getProductDetails, sameColour, type Match, type Offer, type ProductDetails } from './api.ts'
+import { ManualTag } from './ManualOffer.tsx'
 import { useI18n } from './i18n.tsx'
+import ImageBox from './ProductImage.tsx'
 import { addToExcel, draftFromOffer, itemKey, missingFields, useExcelItems } from './excel.ts'
 
 type Props = {
@@ -10,24 +12,28 @@ type Props = {
   onBack: () => void
   onOpen: (offer: Offer) => void
   onOpenExcel: () => void
+  /** An offer typed in by hand was deleted. */
+  onRemoved: (id: string) => void
 }
 
-export default function ProductPage({ offer, offers, query, onBack, onOpen, onOpenExcel }: Props) {
-  const { t, price, msg } = useI18n()
+export default function ProductPage({ offer, offers, query, onBack, onOpen, onOpenExcel, onRemoved }: Props) {
+  const { t, price, msg, lang } = useI18n()
   const [details, setDetails] = useState<ProductDetails | null>(null)
   const [detailsError, setDetailsError] = useState<string | null>(null)
-  const [loadingDetails, setLoadingDetails] = useState(Boolean(offer.url))
+  // Offers typed in by hand come from markets that cannot be read automatically.
+  const readable = Boolean(offer.url) && !offer.manual
+  const [loadingDetails, setLoadingDetails] = useState(readable)
   const [imageIndex, setImageIndex] = useState(0)
 
   useEffect(() => {
-    if (!offer.url) return
+    if (!offer.url || offer.manual) return
     const ctrl = new AbortController()
     getProductDetails(offer.url, ctrl.signal)
       .then(setDetails)
       .catch((e) => !ctrl.signal.aborted && setDetailsError(e instanceof Error ? e.message : String(e)))
       .finally(() => !ctrl.signal.aborted && setLoadingDetails(false))
     return () => ctrl.abort()
-  }, [offer.url])
+  }, [offer.url, offer.manual])
 
   const matches = useMemo(() => findMatches(offer, offers), [offer, offers])
   const sameModel = matches.filter((m) => m.sameModel && m.offer.currency === offer.currency)
@@ -50,31 +56,36 @@ export default function ProductPage({ offer, offers, query, onBack, onOpen, onOp
 
       <section className="grid gap-6 md:grid-cols-2 md:gap-12">
         <div>
-          <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-3xl bg-[#f7f7f8] p-6 sm:aspect-square sm:p-8">
-            {mainImage ? (
-              <img src={mainImage} alt={title} className="max-h-full max-w-full object-contain mix-blend-multiply" />
-            ) : (
-              <span className="text-muted">{t.noImage}</span>
-            )}
-          </div>
+          <ImageBox
+            src={mainImage}
+            alt={title}
+            lazy={false}
+            className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-3xl bg-[#f7f7f8] p-6 sm:aspect-square sm:p-8"
+          >
+            {!mainImage && <span className="text-muted">{t.noImage}</span>}
+          </ImageBox>
           {images.length > 1 && (
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
               {images.map((src, i) => (
-                <button
+                <ImageBox
+                  as="button"
                   key={src}
+                  src={src}
                   onClick={() => setImageIndex(i)}
                   aria-label={t.imageN(i + 1)}
                   className={`h-16 w-16 shrink-0 rounded-xl border-2 bg-[#f7f7f8] p-1.5 ${i === imageIndex ? 'border-violet' : 'border-transparent'}`}
-                >
-                  <img src={src} alt="" className="h-full w-full object-contain mix-blend-multiply" />
-                </button>
+                  imgClassName="h-full w-full object-contain"
+                />
               ))}
             </div>
           )}
         </div>
 
         <div className="flex flex-col">
-          <p className="mb-2 text-sm font-bold tracking-wide text-violet uppercase">{offer.market}</p>
+          <p className="mb-2 flex items-center gap-2 text-sm font-bold tracking-wide text-violet uppercase">
+            {offer.market}
+            {offer.manual && <ManualTag />}
+          </p>
           <h1 className="text-2xl leading-tight font-black tracking-tight sm:text-3xl">{title}</h1>
 
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -126,7 +137,21 @@ export default function ProductPage({ offer, offers, query, onBack, onOpen, onOp
               ))}
             </ul>
           ) : null}
-          {details?.gtin && <p className="mt-6 text-xs text-muted">EAN {details.gtin}</p>}
+          {(details?.gtin || offer.ean) && <p className="mt-6 text-xs text-muted">EAN {details?.gtin || offer.ean}</p>}
+          {offer.manual && (
+            <div className="mt-6 rounded-xl border border-line bg-violet-soft px-4 py-3 text-sm">
+              <p>{t.manualNote(new Date(offer.addedAt ?? Date.now()).toLocaleDateString(lang === 'it' ? 'it-IT' : 'en-GB'))}</p>
+              <button
+                onClick={() => {
+                  if (!confirm(t.manualDeleteConfirm)) return
+                  void deleteManualOffer(offer.id).then(() => onRemoved(offer.id))
+                }}
+                className="mt-2 font-bold text-muted transition hover:text-red-600"
+              >
+                {t.manualDelete}
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -164,9 +189,7 @@ export default function ProductPage({ offer, offers, query, onBack, onOpen, onOp
                 onClick={() => onOpen(o)}
                 className="flex flex-col rounded-2xl border border-line p-3 text-left transition hover:-translate-y-0.5 hover:border-ink hover:shadow-lg"
               >
-                <div className="mb-3 flex aspect-square items-center justify-center rounded-xl bg-[#f7f7f8] p-3">
-                  {o.image && <img src={o.image} alt="" loading="lazy" className="max-h-full max-w-full object-contain mix-blend-multiply" />}
-                </div>
+                <ImageBox src={o.image} className="mb-3 flex aspect-square items-center justify-center rounded-xl bg-[#f7f7f8] p-3" />
                 <p className="text-[11px] font-bold tracking-wide text-violet uppercase">{o.market}</p>
                 <p className="line-clamp-2 flex-1 text-sm font-medium">{o.title}</p>
                 <p className="mt-2 text-lg font-black">{price(o.price, o.currency)}</p>
@@ -229,9 +252,7 @@ function OfferRow({
       onClick={() => onOpen(o)}
       className="grid w-full grid-cols-[48px_1fr_auto] items-center gap-4 border-b border-line px-4 py-3 text-left transition last:border-0 hover:bg-violet-soft/60 sm:grid-cols-[56px_140px_1fr_auto_auto]"
     >
-      <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-[#f7f7f8] p-1 sm:h-14 sm:w-14">
-        {o.image && <img src={o.image} alt="" loading="lazy" className="max-h-full max-w-full object-contain mix-blend-multiply" />}
-      </span>
+      <ImageBox as="span" src={o.image} className="flex h-12 w-12 items-center justify-center rounded-lg bg-[#f7f7f8] p-1 sm:h-14 sm:w-14" />
       <span className="hidden font-bold sm:block">{o.market}</span>
       <span className="min-w-0">
         <span className="block text-[11px] font-bold text-violet uppercase sm:hidden">{o.market}</span>
